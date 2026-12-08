@@ -20,7 +20,7 @@ All notable changes to this project are documented in this file. The format foll
 - Support for SES identity notifications (`notificationType`) as well as configuration-set event publishing (`eventType`).
 - `AlarmEmail` template parameter and an `AlarmTopic` SNS topic that both CloudWatch alarms publish to.
 - `RetentionDays` template parameter (default 365). Events expire through DynamoDB TTL.
-- API Gateway throttling: 5 requests per second, burst of 10.
+- API Gateway throttling: 5 requests per second, burst of 10. The unthrottled `Stage` stage that SAM also created alongside `Prod` is removed.
 - SQS-managed encryption on both queues.
 - Unit tests for both Lambda functions (`npm test`), and a root `package.json` with `install:all` and `test` scripts.
 - Dashboard columns for reason, remove-from-list, detail and message ID.

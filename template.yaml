@@ -39,6 +39,8 @@ Globals:
         TABLE_NAME: !Ref SESEventsTable
   Api:
     EndpointConfiguration: EDGE
+    # Without this, SAM also creates an unthrottled stage named "Stage" alongside Prod.
+    OpenApiVersion: '3.0.1'
     TracingEnabled: true
     # The API has no authentication, so throttle it to cap the cost of repeated full-table scans.
     MethodSettings:
