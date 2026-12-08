@@ -1,0 +1,14 @@
+{
+  "name": "amazon-ses-bounce-dashboard",
+  "version": "2.0.0",
+  "description": "Dashboard for Amazon SES bounce and complaint events",
+  "private": true,
+  "scripts": {
+    "install:all": "npm --prefix src/ses_queue_handler install && npm --prefix src/get_events install && npm --prefix dashboard install",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "license": "MIT-0"
+}

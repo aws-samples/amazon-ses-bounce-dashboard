@@ -1,22 +1,19 @@
 version: 0.2
 
+# Requires a CodeBuild image with Node.js 24 and the AWS SAM CLI,
+# and an S3_BUCKET environment variable for the packaged artifacts.
 phases:
   install:
     commands:
-      # Install all dependencies (including dependencies for running tests)
-      - npm install
+      - npm --prefix src/ses_queue_handler install
+      - npm --prefix src/get_events install
   pre_build:
     commands:
-      # Discover and run unit tests in the '__tests__' directory
-      - npm run test
-      # Remove all unit tests to reduce the size of the package that will be ultimately uploaded to Lambda
-      - rm -rf ./__tests__
-      # Remove all dependencies not needed for the Lambda deployment package (the packages from devDependencies in package.json)
-      - npm prune --production
+      - npm test
   build:
     commands:
-      # Use AWS SAM to package the application by using AWS CloudFormation
-      - aws cloudformation package --template template.yaml --s3-bucket $S3_BUCKET --output-template template-export.yml
+      - sam build
+      - sam package --s3-bucket "$S3_BUCKET" --output-template-file template-export.yml
 artifacts:
   type: zip
   files:

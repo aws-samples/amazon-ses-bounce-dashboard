@@ -2,13 +2,9 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard</title>
+    <title>Email Bounce and Complaints Dashboard</title>
     <link rel="stylesheet" href="./main.css">
-    <style>
-
-    </style>
 </head>
 
 <body>
@@ -20,18 +16,21 @@
         </ul>
     </nav>
     <section>
-        <button class="button-3"  role="button" id="reload-btn">Reload Data</button>
-        <button class="button-3 right-button"   role="button" id="export-btn">Export to CSV</button>
-        <br></br>
-        <p id="_lastCall"></p>
+        <button type="button" class="button-3" id="reload-btn">Reload Data</button>
+        <button type="button" class="button-3 right-button" id="export-btn">Export to CSV</button>
+        <p id="status" role="status"></p>
         <table class="table">
             <thead>
-                <th>Date</th>
-                <th>Type</th>
-                <th>From</th>
-                <th>Recipient</th>
-                <th>Error</th>
-                <th>ID</th>
+                <tr>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th>Reason</th>
+                    <th>Remove from list</th>
+                    <th>From</th>
+                    <th>Recipient</th>
+                    <th>Detail</th>
+                    <th>Message ID</th>
+                </tr>
             </thead>
             <tbody></tbody>
         </table>
@@ -42,5 +41,3 @@
     <script src="main.js"></script>
 </body>
 </html>
-
-

@@ -1,17 +1,17 @@
 {
   "name": "get-events",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Retrieve SES bounce and complaint events from DynamoDB",
   "type": "module",
   "main": "getEvents.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "private": true,
+  "engines": {
+    "node": ">=24"
   },
   "author": "Asif Hamza",
   "license": "MIT-0",
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.0.0",
-    "@aws-sdk/util-dynamodb": "^3.0.0"
+    "@aws-sdk/client-dynamodb": "^3.1186.0",
+    "@aws-sdk/lib-dynamodb": "^3.1186.0"
   }
 }
-  

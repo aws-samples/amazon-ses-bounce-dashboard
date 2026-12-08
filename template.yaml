@@ -1,30 +1,55 @@
 AWSTemplateFormatVersion: 2010-09-09
 Description: >-
-  ses-dashboard
+  ses-dashboard: stores Amazon SES bounce and complaint notifications and serves them to a dashboard.
+  Demonstration only. The events API has no authentication.
 
 Transform:
 - AWS::Serverless-2016-10-31
 
 Parameters:
   BounceSNSTopic:
-    Type: "String"
-    Description: "The bounce Amazon SNS Topic that has been created for the SES identity. 
-    Specify the SNS Topic by using its Amazon Resource Name (ARN). 
-    Examples: arn:aws:sns:us-east-1:123456789012:ses-bounce-notification."
+    Type: String
+    AllowedPattern: "^arn:aws[a-zA-Z-]*:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+$"
+    Description: >-
+      ARN of the Amazon SNS topic that receives bounce and complaint notifications for your SES identity
+      or configuration set. Example: arn:aws:sns:us-east-1:123456789012:ses-bounce-notification
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional email address that receives CloudWatch alarm notifications. Leave empty to skip the subscription.
+      The address must confirm the subscription from the email SNS sends.
+  RetentionDays:
+    Type: Number
+    Default: 365
+    MinValue: 1
+    Description: Number of days a stored event is kept before DynamoDB TTL deletes it.
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
 
 Globals:
   Function:
-    Runtime: nodejs18.x
+    Runtime: nodejs24.x
     MemorySize: 128
     Timeout: 30
     Tracing: Active
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref SESEventsTable
   Api:
-    EndpointConfiguration: EDGE 
-    TracingEnabled: true     
+    EndpointConfiguration: EDGE
+    TracingEnabled: true
+    # The API has no authentication, so throttle it to cap the cost of repeated full-table scans.
+    MethodSettings:
+      - ResourcePath: "/*"
+        HttpMethod: "*"
+        ThrottlingRateLimit: 5
+        ThrottlingBurstLimit: 10
     Cors:
       AllowMethods: "'OPTIONS,GET'"
       AllowHeaders: "'Content-Type'"
-      AllowOrigin: "'*'" 
+      AllowOrigin: "'*'"
 
 Resources:
 ############################################################################################################################################################################
@@ -34,7 +59,8 @@ Resources:
     Type: AWS::SQS::Queue
     Properties:
       MessageRetentionPeriod: 1209600 # 14 days
-      
+      SqsManagedSseEnabled: true
+
 ############################################################################################################################################################################
 #   SQS Queue that subscribes to the SES SNS Notification Topic
 ############################################################################################################################################################################
@@ -42,7 +68,8 @@ Resources:
     Type: AWS::SQS::Queue
     Properties:
       MessageRetentionPeriod: 1209600 # 14 days
-      VisibilityTimeout: 90 # 3x Lambda timeout
+      VisibilityTimeout: 185 # 6x Lambda timeout plus the 5 second batching window
+      SqsManagedSseEnabled: true
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt BounceDLQ.Arn
         maxReceiveCount: 3
@@ -50,18 +77,16 @@ Resources:
   BounceSQSPolicy:
     Type: AWS::SQS::QueuePolicy
     Properties:
-      Queues: 
+      Queues:
         - !Ref BounceSQS
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
-          - Principal:
-              AWS:
-                - !Ref AWS::AccountId
-            Action:
-              - sqs:SendMessage
-              - sqs:ReceiveMessage
+          - Sid: AllowBounceTopicToSend
             Effect: Allow
+            Principal:
+              Service: sns.amazonaws.com
+            Action: sqs:SendMessage
             Resource: !GetAtt BounceSQS.Arn
             Condition:
               ArnEquals:
@@ -69,6 +94,7 @@ Resources:
 
   BounceSQSSubscription:
     Type: AWS::SNS::Subscription
+    DependsOn: BounceSQSPolicy
     Properties:
       Protocol: sqs
       RawMessageDelivery: true
@@ -92,14 +118,22 @@ Resources:
       - AttributeName: "timestamp"
         KeyType: "RANGE"
       BillingMode: PAY_PER_REQUEST
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
       SSESpecification:
-        SSEEnabled: True
+        SSEEnabled: true
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
 ############################################################################################################################################################################
-#   Lambda Function that processes the items on the SES SQS queues
+#   Lambda Function that processes the items on the SES SQS queue
 ############################################################################################################################################################################
+  ProcessSESQueueLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
+
   ProcessSESQueue:
     Type: AWS::Serverless::Function
     Properties:
@@ -107,9 +141,11 @@ Resources:
       Handler: SesNotification.handler
       Environment:
         Variables:
-          TABLE_NAME: !Ref SESEventsTable
+          RETENTION_DAYS: !Ref RetentionDays
+      LoggingConfig:
+        LogGroup: !Ref ProcessSESQueueLogGroup
       Policies:
-      - DynamoDBCrudPolicy:
+      - DynamoDBWritePolicy:
           TableName: !Ref SESEventsTable
       Events:
         BounceSQSEvent:
@@ -118,54 +154,63 @@ Resources:
             Queue: !GetAtt BounceSQS.Arn
             BatchSize: 10
             MaximumBatchingWindowInSeconds: 5
-  
-  ProcessSESQueueLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/${ProcessSESQueue}
-      RetentionInDays: 7
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
 
 ############################################################################################################################################################################
-#   Lambda Function that retrieves the events stored in the DynamoDB table 
+#   Lambda Function that retrieves the events stored in the DynamoDB table
 ############################################################################################################################################################################
+  GetEventsFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 7
+
   GetEventsFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: src/get_events/
       Handler: getEvents.handler
-      Environment:
-        Variables:
-          TABLE_NAME: !Ref SESEventsTable
+      LoggingConfig:
+        LogGroup: !Ref GetEventsFunctionLogGroup
       Policies:
-      - DynamoDBCrudPolicy:
+      - DynamoDBReadPolicy:
           TableName: !Ref SESEventsTable
       Events:
-        HttpPost:
+        GetEvents:
           Type: Api
           Properties:
             Path: '/'
             Method: get
 
-  GetEventsFunctionLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub /aws/lambda/${GetEventsFunction}
-      RetentionInDays: 7
-
 ############################################################################################################################################################################
 #   CloudWatch Alarms
 ############################################################################################################################################################################
+  # Not encrypted with the AWS managed aws/sns key: CloudWatch cannot publish to topics that use it.
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+
+  AlarmEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties:
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+      TopicArn: !Ref AlarmTopic
+
   DLQAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: Alert when messages arrive in DLQ
+      AlarmDescription: Messages have arrived in the SES events dead-letter queue
       MetricName: ApproximateNumberOfMessagesVisible
       Namespace: AWS/SQS
-      Statistic: Sum
+      Statistic: Maximum
       Period: 300
       EvaluationPeriods: 1
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
       Dimensions:
         - Name: QueueName
           Value: !GetAtt BounceDLQ.QueueName
@@ -173,7 +218,7 @@ Resources:
   ProcessSESQueueErrorAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: Alert on Lambda processing errors
+      AlarmDescription: More than 5 SES queue processor invocations failed in 5 minutes
       MetricName: Errors
       Namespace: AWS/Lambda
       Statistic: Sum
@@ -181,6 +226,9 @@ Resources:
       EvaluationPeriods: 1
       Threshold: 5
       ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlarmTopic
       Dimensions:
         - Name: FunctionName
           Value: !Ref ProcessSESQueue
@@ -188,17 +236,20 @@ Resources:
 ############################################################################################################################################################################
 #   Outputs
 ############################################################################################################################################################################
- 
+
 Outputs:
   EventsAPI:
-    Description: API to retrieve events
+    Description: Unauthenticated API that returns stored events
     Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod
-  
+
   DLQUrl:
     Description: Dead Letter Queue URL
     Value: !Ref BounceDLQ
-    
+
   TableName:
     Description: DynamoDB Table Name
     Value: !Ref SESEventsTable
 
+  AlarmTopicArn:
+    Description: SNS topic that receives CloudWatch alarm notifications
+    Value: !Ref AlarmTopic

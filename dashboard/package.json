@@ -1,15 +1,14 @@
 {
   "name": "dashboard",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "2.0.0",
+  "description": "Static dashboard for SES bounce and complaint events",
+  "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "serve": "npx http-server ./"
+    "serve": "http-server ./ -a 127.0.0.1 -p 8080 -c-1"
   },
   "author": "Asif Hamza",
   "license": "MIT-0",
-  "dependencies": {
+  "devDependencies": {
     "http-server": "^14.1.1"
   }
 }
