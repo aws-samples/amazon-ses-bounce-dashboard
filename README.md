@@ -274,6 +274,6 @@ If you have questions or issues, check the CloudWatch logs for errors, then open
 
 ---
 
-Copyright 2025 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 
 SPDX-License-Identifier: MIT-0
